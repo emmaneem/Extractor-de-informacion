@@ -2,6 +2,7 @@
 import io
 import unittest
 from unittest import mock
+from pathlib import Path
 
 import extractor
 from extractor import OCRResult, OCRWord, extract_fields, ocr_image_bytes, validate_curp
@@ -208,6 +209,153 @@ class OfflineArchitectureTests(unittest.TestCase):
         combined = (Path('extractor.py').read_text(encoding='utf-8') + Path('app.py').read_text(encoding='utf-8')).lower()
         for forbidden in ('import requests', 'import urllib', 'import socket', 'import http.client'):
             self.assertNotIn(forbidden, combined)
+
+
+class RoundTwoTests(unittest.TestCase):
+    fixtures = Path(__file__).resolve().parent / 'tests' / 'fixtures' / 'ronda2'
+
+    def test_tiny_image_marks_every_ocr_field_for_review(self):
+        raw, warnings, pages, review = extractor.read_document(
+            str(self.fixtures / '06_captura_texto_diminuto_fondo_gris.png'))
+        fields = extract_fields(raw).fields
+        self.assertEqual(pages, 1)
+        self.assertTrue(any('baja resolución' in warning for warning in warnings))
+        self.assertTrue({key for key, value in fields.items() if value} <= review)
+
+    def test_tiff_reports_actual_page_count(self):
+        with mock.patch.object(extractor, '_ocr_single_pil', return_value=OCRResult('NOMBRE: LUCIA')):
+            _, _, pages, _ = extractor.read_document(str(self.fixtures / '11_tiff_3_paginas.tif'))
+        self.assertEqual(pages, 3)
+
+    def test_no_ocr_keeps_available_digital_text(self):
+        with mock.patch.object(extractor, '_ocr_single_pil', side_effect=extractor.OCRUnavailableError('missing')):
+            raw, warnings, pages, _ = extractor.read_document(str(self.fixtures / '15_sin_datos.pdf'))
+        self.assertEqual(pages, 1)
+        self.assertTrue(raw.strip())
+        self.assertTrue(any('se conserva el texto digital' in warning for warning in warnings))
+        self.assertFalse(any('OCR aplicado' in warning for warning in warnings))
+
+    def test_low_contrast_marks_fields_for_review(self):
+        from PIL import Image, ImageDraw
+        image = Image.new('RGB', (600, 200), 'white')
+        draw = ImageDraw.Draw(image)
+        for x in range(30, 570, 20):
+            draw.rectangle((x, 40, x + 8, 75), fill=(180, 180, 180))
+        text = 'NOMBRE: LUCIA\nPRIMER APELLIDO: ROMERO\nCORREO: lucia@ejemplo.com'
+        words = [OCRWord('LUCIA', 95, 30), OCRWord('ROMERO', 95, 30), OCRWord('lucia@ejemplo.com', 95, 30)]
+        with mock.patch.object(extractor, '_run_tesseract_tsv', return_value=(text, words)):
+            result = extractor._ocr_single_pil(image)
+        self.assertTrue(any('bajo contraste' in warning for warning in result.warnings))
+        self.assertTrue({'nombre', 'apellido_paterno', 'correo'} <= result.review_fields)
+
+    def test_real_low_contrast_fixture_warns_and_reviews_extracted_fields(self):
+        raw, warnings, _, review = extractor.read_document(str(
+            Path(__file__).resolve().parent / 'tests' / 'fixtures' / 'generated' / 'contraste_bajo_ficticio.png'))
+        found = {key for key, value in extract_fields(raw).fields.items() if value}
+        self.assertTrue(found)
+        self.assertTrue(any('bajo contraste' in warning for warning in warnings))
+        self.assertTrue(found <= review)
+
+    def test_blank_image_does_not_claim_low_contrast(self):
+        from PIL import Image
+        self.assertEqual(extractor._contrast_ratio(Image.new('L', (100, 100), 'white')), float('inf'))
+
+    def test_low_confidence_name_and_email_are_reviewed(self):
+        text = 'NOMBRE: LUCIA\nCORREO: lucia@ejemplo.com'
+        result = OCRResult(text)
+        words = [OCRWord('LUCIA', 42, 25), OCRWord('lucia@ejemplo.com', 51, 25)]
+        self.assertTrue(extractor._mark_low_confidence_identifiers(text, words, result))
+        self.assertTrue({'nombre', 'correo'} <= result.review_fields)
+
+    def test_missing_ocr_language_is_detected_even_with_success_exit_code(self):
+        process = mock.Mock()
+        process.returncode = 0
+        process.communicate.return_value = (b'level\tconf\theight\ttext\n', b"Failed loading language 'spa'")
+        with mock.patch.object(extractor, 'tesseract_path', return_value='/fake/tesseract'), \
+             mock.patch.object(extractor.subprocess, 'Popen', return_value=process):
+            with self.assertRaises(extractor.OCRLanguageError):
+                extractor._run_tesseract_tsv(b'PNG', 3)
+
+    def test_missing_tsv_configuration_is_not_silent(self):
+        process = mock.Mock()
+        process.returncode = 0
+        process.communicate.return_value = (b'plain text instead of TSV', b'')
+        with mock.patch.object(extractor, 'tesseract_path', return_value='/fake/tesseract'), \
+             mock.patch.object(extractor.subprocess, 'Popen', return_value=process):
+            with self.assertRaisesRegex(extractor.OCRExecutionError, 'TSV'):
+                extractor._run_tesseract_tsv(b'PNG', 3)
+
+    def test_ocr_email_stays_under_review_even_when_plausible(self):
+        from PIL import Image
+        text = 'CORREO: prueba@correo.com'
+        words = [OCRWord('prueba@correo.com', 99, 25)]
+        with mock.patch.object(extractor, '_run_tesseract_tsv', return_value=(text, words)):
+            result = extractor._ocr_single_pil(Image.new('RGB', (1200, 1200), 'white'))
+        self.assertIn('correo', result.review_fields)
+
+    def test_invalid_email_label_is_marked(self):
+        result = extract_fields('CORREO: lucia@dominio')
+        self.assertIn('correo', result.review_fields)
+        self.assertFalse(result.fields['correo'])
+
+    def test_curp_corrected_with_valid_verifier_has_specific_notice(self):
+        result = extract_fields('CURP: GALM99O315MJCRPR06')
+        self.assertIn('curp', result.review_fields)
+        self.assertTrue(any('dígito verificador válido' in warning for warning in result.warnings))
+
+    def test_result_notice_redacts_values_and_path_is_selectable_when_focused(self):
+        import app
+        result = extractor.Extraction(fields={'correo': 'lucia@ejemplo.com'}, warnings=[
+            'CORREO: REVISAR — lucia@ejemplo.com requiere revisión.'], kind='Documento CURP', pages=1)
+        notice = app.result_notice(result)
+        self.assertNotIn('lucia@ejemplo.com', notice)
+        path = 'C:\\Documentos\\' + ('carpeta\\' * 20) + 'prueba.pdf'
+        self.assertIn('…', app.shorten_middle(path))
+        self.assertTrue(app.shorten_middle(path).endswith('prueba.pdf'))
+
+    def test_copy_value_does_not_replace_persistent_notices(self):
+        import app
+        class Variable:
+            def __init__(self, value=''):
+                self.value = value
+            def get(self):
+                return self.value
+            def set(self, value):
+                self.value = value
+        class FakeWindow:
+            values = {'curp': Variable('GALM990315MJCRPR06')}
+            review_labels = {'curp': Variable('REVISAR')}
+            upper = Variable(True)
+            status = Variable('')
+            notice = Variable('Aviso persistente')
+            copied = ''
+            def _copy_text(self, value):
+                self.copied = value
+        fake = FakeWindow()
+        app.DocumentApp.copy_value(fake, 'curp')
+        self.assertEqual(fake.copied, fake.values['curp'].get())
+        self.assertEqual(fake.notice.get(), 'Aviso persistente')
+
+    def test_notice_selection_uses_protected_copy_handler(self):
+        import app
+        class Variable:
+            value = ''
+            def set(self, value):
+                self.value = value
+        class Notice:
+            def get(self, first, last):
+                assert (first, last) == ('sel.first', 'sel.last')
+                return 'Imagen de baja resolución: REVISAR.'
+        class FakeWindow:
+            notice = Notice()
+            status = Variable()
+            copied = ''
+            def _copy_text(self, value):
+                self.copied = value
+        fake = FakeWindow()
+        event = type('Event', (), {'widget': fake.notice})()
+        self.assertEqual(app.DocumentApp._copy_selection(fake, event), 'break')
+        self.assertEqual(fake.copied, 'Imagen de baja resolución: REVISAR.')
 
 
 if __name__ == '__main__':

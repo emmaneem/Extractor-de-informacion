@@ -103,6 +103,7 @@ class OCRResult:
     text: str
     warnings: list[str] = field(default_factory=list)
     review_fields: set[str] = field(default_factory=set)
+    pages: int = 1
 
 
 def normalize_text(raw: str) -> str:
@@ -319,6 +320,17 @@ def _email_candidates(text: str) -> list[Candidate]:
     return [Candidate(m.group(0).lower(), False, m.start()) for m in EMAIL_RE.finditer(text)]
 
 
+def valid_email_structure(value: str) -> bool:
+    """Check syntax only; a plausible address may still be incomplete after OCR."""
+    if not EMAIL_RE.fullmatch(value) or len(value) > 254:
+        return False
+    local, domain = value.rsplit("@", 1)
+    labels = domain.split(".")
+    return (len(local) <= 64 and not local.startswith(".") and not local.endswith(".")
+            and ".." not in local and all(label and not label.startswith("-")
+            and not label.endswith("-") for label in labels))
+
+
 def extract_fields(text: str) -> Extraction:
     truncated = len(text) > MAX_TEXT_CHARS
     source = text[:MAX_TEXT_CHARS]
@@ -332,7 +344,10 @@ def extract_fields(text: str) -> Extraction:
         result.fields["curp"] = curp.value
         valid, reason = validate_curp(curp.value)
         if curp.changed:
-            result.review("curp", "se corrigieron caracteres típicos de OCR por su posición")
+            if valid:
+                result.review("curp", "corregido por posición; dígito verificador válido")
+            else:
+                result.review("curp", "se corrigieron caracteres por posición; requiere comprobación")
         if not valid:
             result.review("curp", reason)
         if curp_count > 1:
@@ -363,8 +378,12 @@ def extract_fields(text: str) -> Extraction:
     email, email_count = _select(_email_candidates(source), source, r"(?:CORREO|E-?MAIL)")
     if email:
         result.fields["correo"] = email.value
+        if not valid_email_structure(email.value):
+            result.review("correo", "la estructura del correo es dudosa")
         if email_count > 1:
             result.review("correo", f"se detectaron {email_count} correos diferentes; se eligió el más cercano a su etiqueta")
+    elif re.search(r"\b(?:CORREO|E-?MAIL)\b", upper):
+        result.review("correo", "se menciona un correo, pero no se reconoció una dirección completa")
 
     name, pat, mat = names_from_text(upper)
     result.fields["nombre"] = name
@@ -469,14 +488,16 @@ def _run_tesseract_tsv(png_bytes: bytes, psm: int, cancel_event=None, deadline: 
             proc.communicate()
         raise
 
+    stderr = stderr_bytes.decode("utf-8", "replace").lower()
+    if "failed loading language" in stderr or "error opening data file" in stderr:
+        raise OCRLanguageError("Faltan los idiomas de OCR español/inglés en la carpeta tessdata.")
     if proc.returncode:
-        stderr = stderr_bytes.decode("utf-8", "replace").lower()
-        if "failed loading language" in stderr or "error opening data file" in stderr:
-            raise OCRLanguageError("Faltan los idiomas de OCR español/inglés en la carpeta tessdata.")
         raise OCRExecutionError("El motor OCR no pudo leer esta imagen.")
 
     decoded = stdout.decode("utf-8", "replace")
     reader = csv.DictReader(io.StringIO(decoded), delimiter="\t")
+    if not {"text", "conf", "height"} <= set(reader.fieldnames or []):
+        raise OCRExecutionError("El motor OCR no entregó datos TSV; revisa tessdata/configs/tsv.")
     lines: dict[tuple[str, str, str, str], list[str]] = {}
     words: list[OCRWord] = []
     for row in reader:
@@ -505,16 +526,70 @@ def _digital_page_is_sufficient(text: str) -> bool:
     return len(re.sub(r"\W", "", text)) >= 40 and _field_score(text) > 0
 
 
-def _mark_low_confidence_identifiers(text: str, words: list[OCRWord], result: OCRResult) -> None:
+def _mark_low_confidence_identifiers(text: str, words: list[OCRWord], result: OCRResult) -> bool:
     fields = extract_fields(text).fields
-    for field_name in ("curp", "rfc", "nss"):
-        value = re.sub(r"\W", "", fields.get(field_name, "").upper())
+    tokens = [(re.sub(r"[^A-Z0-9Ñ]", "", word.text.upper()), word.confidence) for word in words]
+    tokens = [(token, confidence) for token, confidence in tokens if token]
+    low_confidence = False
+    for field_name in ("nombre", "apellido_paterno", "apellido_materno", "curp", "rfc", "nss", "correo"):
+        value = re.sub(r"[^A-Z0-9Ñ]", "", fields.get(field_name, "").upper())
         if not value:
             continue
-        matching = [w.confidence for w in words if re.sub(r"\W", "", w.text.upper()) == value]
+        matching = []
+        for start in range(len(tokens)):
+            joined = ""
+            confidence = 100.0
+            for token, word_confidence in tokens[start:start + 8]:
+                joined += token
+                confidence = min(confidence, word_confidence)
+                if joined == value:
+                    matching.append(confidence)
+                    break
+                if len(joined) >= len(value) or not value.startswith(joined):
+                    break
         if matching and min(matching) < OCR_LOW_CONFIDENCE:
             result.review_fields.add(field_name)
             result.warnings.append(f"{field_name.upper()}: REVISAR — confianza OCR baja ({min(matching):.0f}%).")
+            low_confidence = True
+    return low_confidence
+
+
+def _mark_all_ocr_fields(text: str, result: OCRResult, reason: str) -> None:
+    found = extract_fields(text).fields
+    for field_name, value in found.items():
+        if value:
+            result.review_fields.add(field_name)
+    if any(found.values()):
+        result.warnings.append(f"Campos leídos por OCR: REVISAR — {reason}.")
+
+
+def _contrast_ratio(gray) -> float:
+    """Estimate text/background contrast from a small grayscale sample."""
+    sample = gray.copy()
+    sample.thumbnail((600, 600))
+    histogram = sample.histogram()
+    total = sum(histogram)
+    if not total:
+        return 1.0
+
+    def percentile(fraction: float) -> int:
+        target = total * fraction
+        count = 0
+        for shade, amount in enumerate(histogram):
+            count += amount
+            if count >= target:
+                return shade
+        return 255
+
+    dark, light = percentile(0.005), percentile(0.95)
+    if light - dark < 5:
+        return float("inf")  # blank or nearly uniform: no text contrast to assess
+
+    def luminance(shade: int) -> float:
+        channel = shade / 255
+        return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+
+    return (luminance(light) + 0.05) / (luminance(dark) + 0.05)
 
 
 def _crop_dark_background(gray):
@@ -546,7 +621,7 @@ def _crop_dark_background(gray):
     return gray.crop((max(0, left - pad), max(0, top - pad), min(w, right + pad), min(h, bottom + pad)))
 
 
-def _prepare_image(img):
+def _prepare_image(img, requested_scale: float = 1.0):
     from PIL import Image, ImageOps
     img = ImageOps.exif_transpose(img)
     width, height = img.size
@@ -554,21 +629,22 @@ def _prepare_image(img):
         raise ValueError("Imagen demasiado grande o con dimensiones no válidas.")
     gray = ImageOps.grayscale(img)
     gray = _crop_dark_background(gray)
+    contrast = _contrast_ratio(gray)
     gray = ImageOps.autocontrast(gray)
     original_w, original_h = gray.size
     min_side = max(1, min(original_w, original_h))
-    scale = min(3.0, 1200.0 / min_side) if min_side < 1200 else 1.0
+    scale = max(requested_scale, min(3.0, 1200.0 / min_side) if min_side < 1200 else 1.0)
     pixel_cap_scale = (OCR_WORK_PIXELS / max(1, original_w * original_h)) ** 0.5
-    scale = min(scale, max(1.0, pixel_cap_scale))
+    scale = min(scale, 3.0, max(1.0, pixel_cap_scale))
     if scale > 1.05:
         gray = gray.resize((int(original_w * scale), int(original_h * scale)), Image.Resampling.LANCZOS)
     gray = ImageOps.expand(gray, border=12, fill=255)
-    return gray, scale, (original_w, original_h)
+    return gray, scale, (original_w, original_h), contrast
 
 
 def _ocr_single_pil(img, cancel_event=None, deadline: float | None = None) -> OCRResult:
     _check_control(cancel_event, deadline)
-    prepared, scale, original_size = _prepare_image(img)
+    prepared, scale, original_size, contrast = _prepare_image(img)
     blob = io.BytesIO()
     prepared.save(blob, format="PNG")
     png = blob.getvalue()
@@ -580,15 +656,38 @@ def _ocr_single_pil(img, cancel_event=None, deadline: float | None = None) -> OC
         if _field_score(text6) > _field_score(text3):
             best_text, best_words, best_psm = text6, words6, 6
 
+    original_heights = [word.height / max(scale, 0.01) for word in best_words
+                        if word.height > 0 and len(word.text) >= 2]
+    if original_heights and statistics.median(original_heights) < LOW_TEXT_HEIGHT_PX:
+        target_scale = min(3.0, 20.0 / max(statistics.median(original_heights), 1.0))
+        if target_scale > scale * 1.1:
+            larger, new_scale, _, _ = _prepare_image(img, target_scale)
+            if new_scale > scale * 1.1:
+                enlarged = io.BytesIO()
+                larger.save(enlarged, format="PNG")
+                enlarged_text, enlarged_words = _run_tesseract_tsv(
+                    enlarged.getvalue(), best_psm, cancel_event=cancel_event, deadline=deadline)
+                if _field_score(enlarged_text) >= _field_score(best_text):
+                    best_text, best_words = enlarged_text, enlarged_words
+                    scale = new_scale
+
     result = OCRResult(best_text)
     if best_psm == 6:
         result.warnings.append("OCR realizó un segundo intento de lectura para mejorar la extracción.")
-    heights = [w.height / max(scale, 0.01) for w in best_words if w.height > 0 and len(w.text) >= 2]
-    if heights and statistics.median(heights) < LOW_TEXT_HEIGHT_PX:
+    if original_heights and statistics.median(original_heights) < LOW_TEXT_HEIGHT_PX:
         result.warnings.append("Imagen de baja resolución: el texto original parece menor a 15 px. Revisa cuidadosamente los datos.")
-    elif min(original_size) < 650 and not heights:
+        _mark_all_ocr_fields(best_text, result, "imagen de baja resolución")
+    elif min(original_size) < 650 and not original_heights:
         result.warnings.append("Imagen de baja resolución: no fue posible estimar bien el tamaño del texto.")
-    _mark_low_confidence_identifiers(best_text, best_words, result)
+        _mark_all_ocr_fields(best_text, result, "resolución incierta")
+    if contrast < 2.5:
+        result.warnings.append("Imagen de bajo contraste: revisa todos los datos leídos por OCR.")
+        _mark_all_ocr_fields(best_text, result, "bajo contraste")
+    if _mark_low_confidence_identifiers(best_text, best_words, result):
+        _mark_all_ocr_fields(best_text, result, "alguna palabra tiene confianza OCR baja")
+    if extract_fields(best_text).fields["correo"]:
+        result.review_fields.add("correo")
+        result.warnings.append("CORREO: REVISAR — OCR no permite descartar un prefijo perdido.")
     return result
 
 
@@ -627,6 +726,7 @@ def ocr_image_bytes(data: bytes, cancel_event=None, deadline: float | None = Non
                 if frame_count > 1:
                     out.warnings.append(f"OCR aplicado a {min(frame_count, MAX_PAGES)} página(s) TIFF.")
                 out.text = "\n".join(texts)
+                out.pages = len(texts)
                 return out
     except Image.DecompressionBombWarning as exc:
         raise ValueError("Imagen rechazada por tamaño de seguridad.") from exc
@@ -660,7 +760,7 @@ def read_document(path: str, progress: Callable[[str], None] | None = None, canc
         except OSError as exc:
             raise ValueError("No se pudo leer la imagen seleccionada.") from exc
         ocr = ocr_image_bytes(data, cancel_event=cancel_event, deadline=deadline, progress=progress)
-        return ocr.text, ocr.warnings, 1, ocr.review_fields
+        return ocr.text, ocr.warnings, ocr.pages, ocr.review_fields
     if ext != ".pdf":
         raise ValueError("Solo se permiten PDF y formatos de imagen admitidos.")
 
@@ -685,12 +785,14 @@ def read_document(path: str, progress: Callable[[str], None] | None = None, canc
             digital = page.extract_text() or ""
         except Exception:
             digital = ""
+        page_texts[i] = digital
         if _digital_page_is_sufficient(digital):
-            page_texts[i] = digital
+            continue
         else:
             scan_pages.append(i)
 
     if scan_pages:
+        ocr_pages = 0
         try:
             import pypdfium2 as pdfium
             pdf = pdfium.PdfDocument(path)
@@ -711,7 +813,13 @@ def read_document(path: str, progress: Callable[[str], None] | None = None, canc
                     page_texts[i] = single.text
                     warnings.extend(single.warnings)
                     review_fields.update(single.review_fields)
-                except (OCRUnavailableError, OCRLanguageError, OCRTimeoutError, OCRExecutionError, ProcessingCancelled):
+                    ocr_pages += 1
+                except (OCRUnavailableError, OCRLanguageError, OCRExecutionError):
+                    if not page_texts[i].strip():
+                        raise
+                    warnings.append(f"Página {i + 1}: OCR no disponible; se conserva el texto digital para revisión.")
+                    review_fields.update(key for key, value in extract_fields(page_texts[i]).fields.items() if value)
+                except (OCRTimeoutError, ProcessingCancelled):
                     raise
                 except Exception as exc:
                     raise ValueError("No se pudo procesar una página del PDF.") from exc
@@ -723,7 +831,8 @@ def read_document(path: str, progress: Callable[[str], None] | None = None, canc
                     page.close()
         finally:
             pdf.close()
-        warnings.append(f"OCR aplicado a {len(scan_pages)} página(s) a resolución aproximada de 300 DPI.")
+        if ocr_pages:
+            warnings.append(f"OCR aplicado a {ocr_pages} página(s) a resolución aproximada de 300 DPI.")
 
     _check_control(cancel_event, deadline)
     return "\n".join(page_texts), warnings, total_pages, review_fields

@@ -4,10 +4,10 @@ from __future__ import annotations
 import ctypes
 import os
 import queue
+import re
 import struct
 import threading
 import tkinter as tk
-from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from extractor import (
@@ -30,6 +30,24 @@ SENSITIVE_CLIPBOARD_FORMATS = (
     "CanIncludeInClipboardHistory",
     "CanUploadToCloudClipboard",
 )
+
+
+def shorten_middle(value: str, limit: int = 90) -> str:
+    if len(value) <= limit:
+        return value
+    left = (limit - 1) // 2
+    return value[:left] + "…" + value[-(limit - left - 1):]
+
+
+def result_notice(result) -> str:
+    """Only display generated notices; redact field values if a warning includes one."""
+    parts = [f"{result.kind} · {result.pages} página(s)."]
+    for warning in result.warnings:
+        safe = warning
+        for value in sorted((v for v in result.fields.values() if len(v) >= 4), key=len, reverse=True):
+            safe = re.sub(re.escape(value), "[dato oculto]", safe, flags=re.I)
+        parts.append(safe)
+    return " ".join(parts)
 
 
 def _hglobal_from_bytes(kernel32, payload: bytes):
@@ -110,7 +128,7 @@ def copy_sensitive_windows(value: str) -> int:
 class DocumentApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Sistema Documental Portable · v0.2")
+        self.title("Sistema Documental Portable · v0.3")
         self.geometry("820x710")
         self.minsize(710, 610)
         self.configure(bg="#f4f6f9")
@@ -120,6 +138,7 @@ class DocumentApp(tk.Tk):
         self.upper = tk.BooleanVar(value=True)
         self.status = tk.StringVar(value="Selecciona un documento. No se guarda historial.")
         self.file_display = tk.StringVar(value="Sin documento")
+        self.file_path = ""
         self.busy = False
         self.events: queue.Queue = queue.Queue()
         self.cancel_event: threading.Event | None = None
@@ -147,8 +166,25 @@ class DocumentApp(tk.Tk):
         self.cancel_btn.pack(side="left", padx=(8, 0))
         ttk.Button(top, text="Limpiar datos", command=self.clear).pack(side="left", padx=8)
         ttk.Button(top, text="Salir", command=self.exit_app).pack(side="right")
-        ttk.Label(root, textvariable=self.file_display, foreground="#344054").pack(anchor="w")
-        ttk.Label(root, textvariable=self.status, wraplength=750, foreground="#9b5012").pack(anchor="w", pady=(4, 10))
+        self.file_entry = ttk.Entry(root, textvariable=self.file_display, state="readonly")
+        self.file_entry.pack(fill="x")
+        self.file_entry.bind("<FocusIn>", lambda _e: self._show_file_path(full=True))
+        self.file_entry.bind("<FocusOut>", lambda _e: self._show_file_path(full=False))
+        self.file_entry.bind("<<Copy>>", self._copy_selection)
+        self.file_entry.bind("<Control-c>", self._copy_selection)
+        self.file_entry.bind("<Control-Insert>", self._copy_selection)
+        ttk.Label(root, text="Resultado y avisos (seleccionables):", foreground="#50596c").pack(anchor="w", pady=(6, 0))
+        self.notice = tk.Text(root, height=4, wrap="word", bg="#fffaf0", fg="#7a3e0e", relief="flat")
+        self.notice.pack(fill="x")
+        self.notice.configure(state="disabled")
+        self.notice.bind("<<Copy>>", self._copy_selection)
+        self.notice.bind("<Control-c>", self._copy_selection)
+        self.notice.bind("<Control-Insert>", self._copy_selection)
+        self.status_entry = ttk.Entry(root, textvariable=self.status, state="readonly")
+        self.status_entry.pack(fill="x", pady=(4, 10))
+        self.status_entry.bind("<<Copy>>", self._copy_selection)
+        self.status_entry.bind("<Control-c>", self._copy_selection)
+        self.status_entry.bind("<Control-Insert>", self._copy_selection)
         opts = ttk.Frame(root)
         opts.pack(fill="x", pady=(0, 8))
         ttk.Label(opts, text="Nombre completo:").pack(side="left")
@@ -185,6 +221,40 @@ class DocumentApp(tk.Tk):
         formatted = " ".join(x for x in parts if x)
         self.values["nombre_completo"].set(formatted.upper() if self.upper.get() else formatted)
 
+    def _show_file_path(self, full: bool = False):
+        self.file_display.set(self.file_path if full else shorten_middle(self.file_path) if self.file_path else "Sin documento")
+
+    def _set_notice(self, value: str):
+        self.notice.configure(state="normal")
+        self.notice.delete("1.0", "end")
+        self.notice.insert("1.0", value)
+        self.notice.configure(state="disabled")
+
+    def _copy_text(self, value: str):
+        if os.name == "nt":
+            copy_sensitive_windows(value)
+        else:
+            self.clipboard_clear()
+            self.clipboard_append(value)
+            self.update()
+
+    def _copy_selection(self, event):
+        try:
+            if event.widget == self.notice:
+                selected = self.notice.get("sel.first", "sel.last")
+            else:
+                selected = event.widget.get()[event.widget.index("sel.first"):event.widget.index("sel.last")]
+        except tk.TclError:
+            return "break"
+        if selected:
+            try:
+                self._copy_text(selected)
+                self.status.set("Texto seleccionado copiado con protección del portapapeles.")
+            except OSError as exc:
+                self.status.set("No se copió el texto seleccionado.")
+                messagebox.showerror("Portapapeles protegido", str(exc))
+        return "break"
+
     def _poll_events(self):
         if self.closing and not self.winfo_exists():
             return
@@ -218,7 +288,8 @@ class DocumentApp(tk.Tk):
         self.cancel_event = threading.Event()
         self.choose_btn.configure(state="disabled")
         self.cancel_btn.configure(state="normal")
-        self.file_display.set("Documento: " + Path(path).name)
+        self.file_path = path
+        self._show_file_path()
         self.status.set("Preparando documento...")
 
         def progress(message: str):
@@ -264,12 +335,16 @@ class DocumentApp(tk.Tk):
             self.values[key].set(value)
         for key in self.review_labels:
             self.review_labels[key].set("REVISAR" if key in result.review_fields else "")
-        self.status.set(f"{result.kind} · {result.pages} página(s). " + " ".join(result.warnings))
+        if any(key in result.review_fields for key in ("nombre", "apellido_paterno", "apellido_materno")):
+            self.review_labels["nombre_completo"].set("REVISAR")
+        self._set_notice(result_notice(result))
+        self.status.set("Resultado listo. Revisa los campos marcados antes de copiarlos.")
 
     def show_error(self, detail):
         self.busy = False
         self.choose_btn.configure(state="normal")
         self.cancel_btn.configure(state="disabled")
+        self._set_notice("No se pudo procesar este documento.")
         self.status.set("No se pudo procesar este documento.")
         messagebox.showerror("Error al leer", detail)
 
@@ -284,15 +359,13 @@ class DocumentApp(tk.Tk):
             value = value.upper()
         if os.name == "nt":
             try:
-                copy_sensitive_windows(value)
+                self._copy_text(value)
             except OSError as exc:
                 self.status.set("No se copió el dato porque Windows no pudo aplicar la protección del portapapeles.")
                 messagebox.showerror("Portapapeles protegido", str(exc))
                 return
         else:
-            self.clipboard_clear()
-            self.clipboard_append(value)
-            self.update()
+            self._copy_text(value)
         suffix = " Este campo está marcado REVISAR." if self.review_labels[key].get() else ""
         self.status.set("Dato copiado con protección de historial. Pega con Ctrl + V y comprueba el valor." + suffix)
 
@@ -303,7 +376,9 @@ class DocumentApp(tk.Tk):
             var.set("")
         for var in self.review_labels.values():
             var.set("")
-        self.file_display.set("Sin documento")
+        self.file_path = ""
+        self._show_file_path()
+        self._set_notice("")
         self.status.set("Datos eliminados de la pantalla.")
 
     def exit_app(self):
