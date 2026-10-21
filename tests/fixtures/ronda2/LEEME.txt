@@ -1,0 +1,23 @@
+PAQUETE DE PRUEBAS v0.2 - Sistema Documental Portable
+TODOS los datos son INVENTADOS (personas ficticias). Usalos solo para probar.
+Los numeros ficticios de CURP y NSS tienen digito verificador valido a proposito.
+
+Archivo                                      Resultado esperado
+01_digital_valido.pdf                        7 campos, sin REVISAR
+02_digital_verificadores_incorrectos.pdf     CURP y NSS marcados REVISAR
+03_imagen_300dpi.png                         7 campos (CURP puede salir REVISAR)
+04_imagen_150dpi.jpg                         7 campos + aviso de baja resolucion
+05_baja_resolucion_90dpi.png                 7 campos + aviso de baja resolucion
+06_captura_texto_diminuto_fondo_gris.png     aviso de baja resolucion; algunos campos pueden salir mal
+07_pdf_escaneado_300dpi.pdf                  7 campos, "OCR aplicado a 1 pagina"
+08_pdf_con_contrasena.pdf                    error: PDF protegido
+09_pdf_13_paginas.pdf                        error: mas de 12 paginas
+10_foto_50megapixeles.png                    error: imagen rechazada por tamano
+11_tiff_3_paginas.tif                        7 campos (datos estan en la pagina 2)
+12_dos_curp.pdf                              aviso de 2 CURP, CURP REVISAR
+13_curp_rfc_no_coinciden.pdf                 CURP y RFC marcados REVISAR
+14_apellidos_clavel_johnsson.pdf             ANA MARIA / CLAVEL / JOHNSSON completos
+15_sin_datos.pdf                             campos vacios y aviso de que no se reconocio nada
+16_pdf_mixto_digital_y_escaneado.pdf         7 campos, OCR en 2 paginas
+17_formato_no_permitido.txt                  error: solo PDF e imagenes (escribir el nombre a mano)
+18_pdf_escaneado_12_paginas.pdf              7 campos; tarda; sirve para probar Cancelar y Salir
