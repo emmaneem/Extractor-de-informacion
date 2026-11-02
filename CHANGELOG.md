@@ -1,5 +1,11 @@
 # Historial de versiones
 
+## 0.3.1 — revisión continua
+
+- CURP y RFC con fechas imposibles se conservan en pantalla y se marcan **REVISAR**. La comprobación usa los seis dígitos de fecha, incluido el año.
+- Las páginas PDF escaneadas de dimensiones excepcionales se convierten a una resolución reducida para limitar la memoria antes de renderizarlas. El programa advierte la reducción y marca los campos obtenidos por ese OCR **REVISAR**. Los límites de 20 MB y 12 páginas permanecen.
+- Se añadieron pruebas para ambos casos y se renovó el paquete de Windows. `pypdf 6.20.1` permanece fijado por decisión del propietario; las alertas conocidas están documentadas en `INFORME_REVISION_V0_3_1.md`.
+
 ## 0.3.0 — revisión de ronda 2
 
 - Los campos leídos por OCR se marcan **REVISAR** cuando hay baja resolución, bajo contraste o baja confianza en una palabra reconocida. El correo leído por OCR siempre se revisa porque una dirección truncada puede seguir pareciendo válida.

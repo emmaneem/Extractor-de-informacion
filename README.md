@@ -1,4 +1,4 @@
-# Sistema Documental Portable (prototipo 0.3)
+# Sistema Documental Portable (prototipo 0.3.1)
 
 **Qué hace:** abre un documento individual PDF/JPG/PNG/TIFF/BMP, extrae automáticamente campos habituales mediante texto digital o OCR, permite corregirlos y ofrece botones `Copiar` que envían **solo el valor** al portapapeles para pegar en Word o formularios PDF. No hay conexión a internet ni cuenta de usuario.
 
@@ -11,7 +11,7 @@
 
 ## Paquete de pruebas para Windows
 
-El archivo `SistemaDocumentalPortable_v0.3_Pruebas_Windows.zip` incluye el código, 18 documentos ficticios, una imagen ficticia de bajo contraste, las bibliotecas de Python para Windows 64 bits y `PROBAR_EN_WINDOWS.cmd`. Consulta `LEEME_PRUEBAS_WINDOWS.md` antes de ejecutarlo. No contiene un `.exe` final ni Tesseract; las pruebas OCR requieren el Tesseract ya instalado o una carpeta `ocr` local con los idiomas español e inglés. El script instala las bibliotecas desde los archivos incluidos y no descarga paquetes.
+El archivo `SistemaDocumentalPortable_v0.3.1_Pruebas_Windows.zip` incluye el código, 18 documentos ficticios, una imagen ficticia de bajo contraste, las bibliotecas de Python para Windows 64 bits y `PROBAR_EN_WINDOWS.cmd`. Consulta `LEEME_PRUEBAS_WINDOWS.md` antes de ejecutarlo. No contiene un `.exe` final ni Tesseract; las pruebas OCR requieren el Tesseract ya instalado o una carpeta `ocr` local con los idiomas español e inglés. El script instala las bibliotecas desde los archivos incluidos y no descarga paquetes.
 
 ## Ejecución de desarrollo (Windows 10/11 de 64 bits)
 1. Se recomienda **Python 3.12 de 64 bits** en el PC de desarrollo; Python 3.11 también es compatible con el diseño actual.
@@ -24,6 +24,8 @@ El archivo `SistemaDocumentalPortable_v0.3_Pruebas_Windows.zip` incluye el códi
 Las dependencias de ejecución están fijadas a versiones exactas en `requirements.txt` para que una instalación nueva no cambie silenciosamente el comportamiento.
 
 La interfaz v0.3 mantiene los avisos del resultado visibles al copiar un campo. El cuadro de avisos permite seleccionar texto y copiarlo con la rutina protegida de Windows. La ruta del archivo aparece abreviada si es larga y se muestra completa al seleccionarla. Solo los avisos generados por el programa se muestran en ese cuadro; los valores extraídos están en sus campos editables.
+
+La revisión 0.3.1 comprueba la fecha completa de CURP y RFC: conserva un identificador con fecha imposible, pero lo marca **REVISAR**. En PDFs escaneados con páginas excepcionalmente grandes, reduce la resolución *antes* de crear la imagen, muestra un aviso y marca los campos obtenidos por OCR **REVISAR**. Los límites de 20 MB y 12 páginas no cambiaron.
 
 ## Empaquetado portable (compilar en Windows)
 Todos los pasos deben usar el Python del `.venv`, no el Python global:

@@ -128,7 +128,7 @@ def copy_sensitive_windows(value: str) -> int:
 class DocumentApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Sistema Documental Portable · v0.3")
+        self.title("Sistema Documental Portable · v0.3.1")
         self.geometry("820x710")
         self.minsize(710, 610)
         self.configure(bg="#f4f6f9")

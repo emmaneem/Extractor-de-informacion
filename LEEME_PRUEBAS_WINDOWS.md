@@ -1,6 +1,8 @@
-# Cómo probar Sistema Documental Portable v0.3 en Windows
+# Cómo probar Sistema Documental Portable v0.3.1 en Windows
 
 Este paquete es un **prototipo para pruebas con datos ficticios**. No incluye un ejecutable final ni documentos personales. Las bibliotecas necesarias de Python vienen en la carpeta `wheels`, para que el paso de instalación de las pruebas no necesite internet.
+
+La biblioteca `pypdf 6.20.1` permanece en esta entrega por decisión del propietario. La auditoría actual informó 14 alertas conocidas para esa versión. **Usa solo los documentos ficticios del paquete** hasta revisar la actualización y completar las pruebas físicas de Windows.
 
 ## Antes de empezar
 
@@ -12,7 +14,7 @@ Este paquete es un **prototipo para pruebas con datos ficticios**. No incluye un
 
 Haz doble clic en `PROBAR_EN_WINDOWS.cmd`. El script crea una carpeta local `.venv` para aislar las bibliotecas, comprueba la integridad SHA-256 de `wheels`, instala las versiones de `requirements.txt` desde esos archivos, ejecuta `pruebas.py` y después comprueba los documentos ficticios con `verificar_paquete.py`. No necesita permisos de administrador. Deja la ventana abierta para mostrar el resultado.
 
-Resultado esperado en el entorno donde se preparó el paquete: **45 pruebas unitarias aprobadas** y **17 documentos comprobados**. La calidad del OCR puede variar con la versión y los idiomas de Tesseract. Si falla una prueba, toma una captura de la ventana sin mostrar documentos personales y comunica el nombre de la prueba o del archivo que falló.
+Resultado esperado en el entorno donde se preparó el paquete: **49 pruebas unitarias aprobadas** y **17 documentos comprobados**. La calidad del OCR puede variar con la versión y los idiomas de Tesseract. Si falla una prueba, toma una captura de la ventana sin mostrar documentos personales y comunica el nombre de la prueba o del archivo que falló.
 
 Si Windows avisa que falta Python o `py`, instala Python 3.12 de 64 bits desde su proveedor oficial y vuelve a ejecutar el script. Si aparece un error de OCR o de idiomas, revisa el paso 3 antes de concluir que falla el programa.
 

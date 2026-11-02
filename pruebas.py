@@ -303,6 +303,22 @@ class RoundTwoTests(unittest.TestCase):
         self.assertIn('curp', result.review_fields)
         self.assertTrue(any('dígito verificador válido' in warning for warning in result.warnings))
 
+    def test_impossible_birth_date_keeps_identifiers_but_marks_review(self):
+        base = 'GALA010229MJCRPR0'  # 29 February 2001 did not exist.
+        curp = base + extractor.curp_check_digit(base + '0')
+        rfc = 'GALA010229A12'
+        result = extract_fields(f'CURP: {curp}\nRFC: {rfc}')
+        self.assertEqual(result.fields['curp'], curp)
+        self.assertEqual(result.fields['rfc'], rfc)
+        self.assertTrue({'curp', 'rfc'} <= result.review_fields)
+        self.assertTrue(any('fecha interna' in warning for warning in result.warnings))
+
+    def test_real_leap_day_remains_valid(self):
+        self.assertTrue(extractor._valid_yymmdd('000229'))
+        self.assertTrue(extractor._valid_yymmdd('040229'))
+        self.assertFalse(extractor._valid_yymmdd('010229'))
+        self.assertFalse(extractor._valid_yymmdd('990431'))
+
     def test_result_notice_redacts_values_and_path_is_selectable_when_focused(self):
         import app
         result = extractor.Extraction(fields={'correo': 'lucia@ejemplo.com'}, warnings=[
@@ -356,6 +372,34 @@ class RoundTwoTests(unittest.TestCase):
         event = type('Event', (), {'widget': fake.notice})()
         self.assertEqual(app.DocumentApp._copy_selection(fake, event), 'break')
         self.assertEqual(fake.copied, 'Imagen de baja resolución: REVISAR.')
+
+
+class ContinuousReviewTests(unittest.TestCase):
+    def test_pdf_render_scale_limits_large_pages_but_preserves_normal_pages(self):
+        normal, normal_reduced = extractor._pdf_render_scale(612, 792)
+        large, large_reduced = extractor._pdf_render_scale(2000, 2000)
+        self.assertAlmostEqual(normal * 72, 300)
+        self.assertFalse(normal_reduced)
+        self.assertTrue(large_reduced)
+        self.assertLessEqual((large * 2000) ** 2, extractor.OCR_WORK_PIXELS)
+        with self.assertRaisesRegex(ValueError, 'extremas'):
+            extractor._pdf_render_scale(1e308, 1e308)
+
+    def test_large_pdf_marks_ocr_fields_after_reducing_resolution(self):
+        from tempfile import TemporaryDirectory
+        from pypdf import PdfWriter
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'pagina_grande_ficticia.pdf'
+            writer = PdfWriter()
+            writer.add_blank_page(width=2000, height=2000)
+            with path.open('wb') as stream:
+                writer.write(stream)
+            with mock.patch.object(extractor, '_ocr_single_pil', return_value=OCRResult('NOMBRE: ANA')):
+                raw, warnings, pages, review = extractor.read_document(str(path))
+        self.assertEqual(pages, 1)
+        self.assertEqual(extract_fields(raw).fields['nombre'], 'ANA')
+        self.assertIn('nombre', review)
+        self.assertTrue(any('resolución PDF reducida' in warning for warning in warnings))
 
 
 if __name__ == '__main__':

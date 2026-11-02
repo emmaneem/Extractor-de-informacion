@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 import os
 import re
 import statistics
@@ -156,13 +157,16 @@ def names_from_text(text: str) -> tuple[str, str, str]:
     return first, pat, mat
 
 
-def _valid_mmdd(mmdd: str) -> bool:
-    if len(mmdd) != 4 or not mmdd.isdigit():
+def _valid_yymmdd(yymmdd: str) -> bool:
+    if len(yymmdd) != 6 or not yymmdd.isdigit():
         return False
-    month, day = int(mmdd[:2]), int(mmdd[2:])
-    for year in (2000, 2004):
+    year_2 = int(yymmdd[:2])
+    month, day = int(yymmdd[2:4]), int(yymmdd[4:])
+    # The identifier does not always disambiguate the century. Check both
+    # possible centuries, but never substitute an unrelated leap year.
+    for century in (1900, 2000):
         try:
-            date(year, month, day)
+            date(century + year_2, month, day)
             return True
         except ValueError:
             pass
@@ -203,7 +207,7 @@ def curp_check_digit(curp: str) -> str | None:
 def validate_curp(curp: str) -> tuple[bool, str]:
     if not CURP_RE.fullmatch(curp):
         return False, "la estructura no coincide con una CURP completa"
-    if not _valid_mmdd(curp[6:10]):
+    if not _valid_yymmdd(curp[4:10]):
         return False, "la fecha interna no parece válida"
     expected = curp_check_digit(curp)
     if expected is None or curp[-1] != expected:
@@ -229,7 +233,7 @@ def validate_rfc_structure(rfc: str) -> tuple[bool, str]:
     if not RFC_RE.fullmatch(rfc):
         return False, "la estructura no coincide con un RFC completo"
     prefix_len = len(rfc) - 9
-    if not _valid_mmdd(rfc[prefix_len + 2:prefix_len + 6]):
+    if not _valid_yymmdd(rfc[prefix_len:prefix_len + 6]):
         return False, "la fecha interna no parece válida"
     return True, ""
 
@@ -526,6 +530,22 @@ def _digital_page_is_sufficient(text: str) -> bool:
     return len(re.sub(r"\W", "", text)) >= 40 and _field_score(text) > 0
 
 
+def _pdf_render_scale(width: float, height: float) -> tuple[float, bool]:
+    """Limit PDF rasterization before allocating its bitmap."""
+    if not all(math.isfinite(value) and value > 0 for value in (width, height)):
+        raise ValueError("El PDF contiene una página con dimensiones no válidas.")
+    area = width * height
+    if not math.isfinite(area):
+        raise ValueError("El PDF contiene una página con dimensiones extremas.")
+    standard_scale = 300 / 72
+    # Leave room for PDFium's rounding of each rendered dimension.
+    safe_scale = math.sqrt((OCR_WORK_PIXELS - 100_000) / area)
+    scale = min(standard_scale, safe_scale, 10_000 / width, 10_000 / height)
+    if min(width, height) * scale < 1:
+        raise ValueError("El PDF contiene una página con dimensiones demasiado extremas.")
+    return scale, scale < standard_scale
+
+
 def _mark_low_confidence_identifiers(text: str, words: list[OCRWord], result: OCRResult) -> bool:
     fields = extract_fields(text).fields
     tokens = [(re.sub(r"[^A-Z0-9Ñ]", "", word.text.upper()), word.confidence) for word in words]
@@ -807,9 +827,14 @@ def read_document(path: str, progress: Callable[[str], None] | None = None, canc
                 bitmap = None
                 image = None
                 try:
-                    bitmap = page.render(scale=300 / 72)
+                    scale, reduced = _pdf_render_scale(page.get_width(), page.get_height())
+                    bitmap = page.render(scale=scale)
                     image = bitmap.to_pil()
                     single = _ocr_single_pil(image, cancel_event=cancel_event, deadline=deadline)
+                    if reduced:
+                        single.warnings.append(
+                            f"Página {i + 1}: resolución PDF reducida a aproximadamente {scale * 72:.0f} DPI para limitar memoria.")
+                        _mark_all_ocr_fields(single.text, single, "resolución PDF reducida")
                     page_texts[i] = single.text
                     warnings.extend(single.warnings)
                     review_fields.update(single.review_fields)
@@ -820,6 +845,8 @@ def read_document(path: str, progress: Callable[[str], None] | None = None, canc
                     warnings.append(f"Página {i + 1}: OCR no disponible; se conserva el texto digital para revisión.")
                     review_fields.update(key for key, value in extract_fields(page_texts[i]).fields.items() if value)
                 except (OCRTimeoutError, ProcessingCancelled):
+                    raise
+                except ValueError:
                     raise
                 except Exception as exc:
                     raise ValueError("No se pudo procesar una página del PDF.") from exc
@@ -832,7 +859,7 @@ def read_document(path: str, progress: Callable[[str], None] | None = None, canc
         finally:
             pdf.close()
         if ocr_pages:
-            warnings.append(f"OCR aplicado a {ocr_pages} página(s) a resolución aproximada de 300 DPI.")
+            warnings.append(f"OCR aplicado a {ocr_pages} página(s). Revisa los avisos de resolución por página.")
 
     _check_control(cancel_event, deadline)
     return "\n".join(page_texts), warnings, total_pages, review_fields

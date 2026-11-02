@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo Sistema Documental Portable v0.3 - pruebas con documentos ficticios
+echo Sistema Documental Portable v0.3.1 - pruebas con documentos ficticios
 echo.
 py -3.12-64 --version >nul 2>&1
 if errorlevel 1 (
