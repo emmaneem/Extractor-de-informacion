@@ -1,0 +1,32 @@
+@page
+@model PortalRH.Web.Pages.Rh.NuevoModel
+@{
+    ViewData["Titulo"] = "Nuevo candidato";
+}
+<section class="tarjeta angosta">
+    <h1>Nuevo candidato</h1>
+    <p>Al guardar se genera su enlace personal para enviárselo por WhatsApp.</p>
+    <form method="post" class="formulario" novalidate>
+        <div class="campo">
+            <label asp-for="NombreCompleto">Nombre completo</label>
+            <input asp-for="NombreCompleto" maxlength="150" required autofocus />
+            <span asp-validation-for="NombreCompleto" class="error-campo"></span>
+        </div>
+        <div class="campo">
+            <label asp-for="WhatsApp">WhatsApp <span class="opcional">(10 dígitos)</span></label>
+            <input asp-for="WhatsApp" type="tel" inputmode="tel" maxlength="20" placeholder="55 1234 5678" required />
+            <span asp-validation-for="WhatsApp" class="error-campo"></span>
+        </div>
+        <div class="campo">
+            <label asp-for="Correo">Correo electrónico</label>
+            <input asp-for="Correo" type="email" maxlength="254" required />
+            <span asp-validation-for="Correo" class="error-campo"></span>
+        </div>
+        <div class="campo">
+            <label asp-for="Vacante">Vacante o puesto</label>
+            <input asp-for="Vacante" maxlength="150" required />
+            <span asp-validation-for="Vacante" class="error-campo"></span>
+        </div>
+        <button type="submit" class="boton principal">Guardar y generar enlace</button>
+    </form>
+</section>

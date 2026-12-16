@@ -1,0 +1,23 @@
+@page
+@model PortalRH.Web.Pages.Rh.EntrarModel
+@{
+    ViewData["Titulo"] = "Entrar";
+}
+<section class="tarjeta angosta">
+    <h1>Entrar al panel</h1>
+    @if (Model.Error is not null)
+    {
+        <div class="aviso error" role="alert">@Model.Error</div>
+    }
+    <form method="post" class="formulario">
+        <div class="campo">
+            <label asp-for="Usuario">Usuario</label>
+            <input asp-for="Usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus />
+        </div>
+        <div class="campo">
+            <label asp-for="Contrasena">Contraseña</label>
+            <input asp-for="Contrasena" type="password" autocomplete="current-password" required />
+        </div>
+        <button type="submit" class="boton principal">Entrar</button>
+    </form>
+</section>

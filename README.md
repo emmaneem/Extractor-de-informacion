@@ -1,5 +1,9 @@
 # Sistema Documental Portable (prototipo 0.3.1)
 
+> **Este repositorio contiene dos proyectos:**
+> - **Sistema Documental Portable** (este documento): extractor local con OCR, en Python.
+> - **Portal de documentos para RH** (carpeta [`portal-documentos-rh/`](portal-documentos-rh/README.md)): herramienta web en C# para que los colaboradores suban sus documentos desde el celular y RH los revise. Es independiente del extractor.
+
 **Qué hace:** abre un documento individual PDF/JPG/PNG/TIFF/BMP, extrae automáticamente campos habituales mediante texto digital o OCR, permite corregirlos y ofrece botones `Copiar` que envían **solo el valor** al portapapeles para pegar en Word o formularios PDF. No hay conexión a internet ni cuenta de usuario.
 
 ## Avisos importantes

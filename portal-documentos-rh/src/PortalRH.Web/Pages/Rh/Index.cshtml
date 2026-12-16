@@ -1,0 +1,66 @@
+@page
+@model PortalRH.Web.Pages.Rh.IndexModel
+@inject Reloj Reloj
+@{
+    ViewData["Titulo"] = "Candidatos";
+    var total = Textos.DocumentosRequeridos.Length;
+    string Pestana(string f) => Model.Filtro == f ? "pestana activa" : "pestana";
+}
+<div class="encabezado-pagina">
+    <h1>Candidatos</h1>
+    <a class="boton principal" href="/rh/nuevo">+ Nuevo candidato</a>
+</div>
+
+<nav class="pestanas" aria-label="Filtro">
+    <a class="@Pestana("proceso")" href="/rh?filtro=proceso">En proceso</a>
+    <a class="@Pestana("revisar")" href="/rh?filtro=revisar">Por revisar</a>
+    <a class="@Pestana("contratados")" href="/rh?filtro=contratados">Contratados</a>
+    <a class="@Pestana("todos")" href="/rh?filtro=todos">Todos</a>
+</nav>
+
+<form method="get" class="busqueda">
+    <input type="hidden" name="filtro" value="@Model.Filtro" />
+    <input type="search" name="buscar" value="@Model.Buscar" placeholder="Buscar por nombre o vacante" aria-label="Buscar" />
+    <button type="submit" class="boton">Buscar</button>
+</form>
+
+@if (Model.Filas.Count == 0)
+{
+    <p class="vacio">No hay candidatos en esta lista.</p>
+}
+else
+{
+    <div class="tabla-contenedor">
+        <table class="tabla">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    <th>Vacante</th>
+                    <th>Situación</th>
+                    <th>Documentos</th>
+                    <th>Enlace vence</th>
+                    <th>Último movimiento</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var f in Model.Filas)
+                {
+                    var (texto, clase) = Model.Situacion(f);
+                    <tr>
+                        <td><a href="/rh/candidato/@f.Id">@f.NombreCompleto</a></td>
+                        <td>@f.Vacante</td>
+                        <td><span class="@clase">@texto</span></td>
+                        <td>
+                            @f.Aprobados/@total aprobados
+                            @if (f.PorRevisar > 0) { <span class="pildora revision">@f.PorRevisar por revisar</span> }
+                            @if (f.Rechazados > 0) { <span class="pildora rechazado">@f.Rechazados rechazados</span> }
+                            @if (!f.DatosCapturados) { <span class="pildora">sin datos</span> }
+                        </td>
+                        <td>@(f.Estado == EstadoCandidato.EnProceso && f.EnlaceActivo ? Reloj.FechaHora(f.EnlaceVenceUtc) : "—")</td>
+                        <td>@Reloj.FechaHora(f.ActualizadoUtc)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}

@@ -1,0 +1,34 @@
+@model PortalRH.Web.Pages.Colaborador.IndexModel
+<form method="post" asp-page-handler="Datos" class="formulario" novalidate>
+    <div class="campo">
+        <label asp-for="Datos.Nombres">Nombre(s)</label>
+        <input asp-for="Datos.Nombres" autocomplete="given-name" maxlength="80" required />
+        <span asp-validation-for="Datos.Nombres" class="error-campo"></span>
+    </div>
+    <div class="campo">
+        <label asp-for="Datos.ApellidoPaterno">Primer apellido</label>
+        <input asp-for="Datos.ApellidoPaterno" autocomplete="family-name" maxlength="80" required />
+        <span asp-validation-for="Datos.ApellidoPaterno" class="error-campo"></span>
+    </div>
+    <div class="campo">
+        <label asp-for="Datos.ApellidoMaterno">Segundo apellido <span class="opcional">(si tienes)</span></label>
+        <input asp-for="Datos.ApellidoMaterno" maxlength="80" />
+        <span asp-validation-for="Datos.ApellidoMaterno" class="error-campo"></span>
+    </div>
+    <div class="campo">
+        <label asp-for="Datos.Curp">CURP <span class="opcional">(18 caracteres)</span></label>
+        <input asp-for="Datos.Curp" class="mono mayusculas" maxlength="18" autocapitalize="characters" autocomplete="off" spellcheck="false" required />
+        <span asp-validation-for="Datos.Curp" class="error-campo"></span>
+    </div>
+    <div class="campo">
+        <label asp-for="Datos.Rfc">RFC con homoclave <span class="opcional">(13 caracteres)</span></label>
+        <input asp-for="Datos.Rfc" class="mono mayusculas" maxlength="13" autocapitalize="characters" autocomplete="off" spellcheck="false" required />
+        <span asp-validation-for="Datos.Rfc" class="error-campo"></span>
+    </div>
+    <div class="campo">
+        <label asp-for="Datos.Nss">Número de Seguridad Social (NSS) <span class="opcional">(11 números)</span></label>
+        <input asp-for="Datos.Nss" class="mono" maxlength="11" inputmode="numeric" pattern="[0-9]*" autocomplete="off" required />
+        <span asp-validation-for="Datos.Nss" class="error-campo"></span>
+    </div>
+    <button type="submit" class="boton principal">Guardar mis datos</button>
+</form>

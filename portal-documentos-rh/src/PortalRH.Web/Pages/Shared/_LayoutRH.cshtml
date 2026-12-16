@@ -1,0 +1,54 @@
+@using System.Security.Claims
+@using Microsoft.Extensions.Options
+@using PortalRH.Web.Configuracion
+@inject IOptions<OpcionesPortal> Opciones
+@{
+    var autenticado = User.Identity?.IsAuthenticated == true;
+    var ruta = Context.Request.Path.Value ?? "";
+    string Activo(string prefijo, bool exacto = false) =>
+        (exacto ? string.Equals(ruta.TrimEnd('/'), prefijo, StringComparison.OrdinalIgnoreCase)
+                : ruta.StartsWith(prefijo, StringComparison.OrdinalIgnoreCase)) ? "activo" : "";
+}
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>@ViewData["Titulo"] · Panel de RH</title>
+    <link rel="stylesheet" href="~/css/sitio.css" asp-append-version="true" />
+</head>
+<body class="panel">
+    <header class="barra">
+        <div class="contenedor ancho barra-fila">
+            <a class="marca" href="/rh">Panel de RH · @Opciones.Value.NombreEmpresa</a>
+            @if (autenticado)
+            {
+                <nav class="menu" aria-label="Menú principal">
+                    <a class="@Activo("/rh", exacto: true)" href="/rh">Candidatos</a>
+                    <a class="@Activo("/rh/nuevo")" href="/rh/nuevo">Nuevo candidato</a>
+                    <a class="@Activo("/rh/bitacora")" href="/rh/bitacora">Bitácora</a>
+                    <a class="@Activo("/rh/usuarios")" href="/rh/usuarios">Usuarios</a>
+                    <a class="@Activo("/rh/cuenta")" href="/rh/cuenta">Mi cuenta</a>
+                    <form method="post" action="/rh/salir" class="en-linea">
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="boton-enlace">Salir (@User.FindFirstValue(ClaimTypes.GivenName))</button>
+                    </form>
+                </nav>
+            }
+        </div>
+    </header>
+    <main class="contenedor ancho">
+        @if (TempData["Exito"] is string exito)
+        {
+            <div class="aviso exito" role="status">@exito</div>
+        }
+        @if (TempData["Error"] is string error)
+        {
+            <div class="aviso error" role="alert">@error</div>
+        }
+        @RenderBody()
+    </main>
+    <script src="~/js/sitio.js" asp-append-version="true"></script>
+</body>
+</html>

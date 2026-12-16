@@ -1,0 +1,28 @@
+@page
+@model PortalRH.Web.Pages.Rh.CuentaModel
+@{
+    ViewData["Titulo"] = "Mi cuenta";
+}
+<section class="tarjeta angosta">
+    <h1>Cambiar mi contraseña</h1>
+    @if (Model.Error is not null)
+    {
+        <div class="aviso error" role="alert">@Model.Error</div>
+    }
+    <form method="post" class="formulario">
+        <div class="campo">
+            <label asp-for="Actual">Contraseña actual</label>
+            <input asp-for="Actual" type="password" autocomplete="current-password" required />
+        </div>
+        <div class="campo">
+            <label asp-for="Nueva">Contraseña nueva <span class="opcional">(mínimo @UsuariosRH.LongitudMinima caracteres)</span></label>
+            <input asp-for="Nueva" type="password" autocomplete="new-password" minlength="@UsuariosRH.LongitudMinima" required />
+        </div>
+        <div class="campo">
+            <label asp-for="Confirmar">Repite la contraseña nueva</label>
+            <input asp-for="Confirmar" type="password" autocomplete="new-password" required />
+        </div>
+        <button type="submit" class="boton principal">Cambiar contraseña</button>
+    </form>
+    <p class="nota">Consejo: una frase de varias palabras es fácil de recordar y difícil de adivinar.</p>
+</section>

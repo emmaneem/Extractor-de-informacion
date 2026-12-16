@@ -1,0 +1,159 @@
+@page
+@model PortalRH.Web.Pages.Colaborador.IndexModel
+@inject Reloj Reloj
+@{
+    ViewData["Titulo"] = "Tus documentos";
+    var c = Model.Candidato!;
+    var primerNombre = c.NombreCompleto.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+}
+
+<section class="tarjeta saludo">
+    <h1>Hola, @primerNombre</h1>
+    <p>Vacante: <strong>@c.Vacante</strong></p>
+    <p class="nota">Tu enlace funciona hasta el <strong>@Reloj.FechaHora(c.EnlaceVenceUtc)</strong> (hora del centro de México).</p>
+</section>
+
+@if (TempData["Exito"] is string exito)
+{
+    <div class="aviso exito" role="status">@exito</div>
+}
+
+@if (c.AvisoAceptadoUtc is null)
+{
+    <section class="tarjeta">
+        <h2>Antes de empezar: aviso de privacidad</h2>
+        <p>Lee cómo se usarán tus datos personales. Para continuar necesitas aceptarlo.</p>
+        <div class="aviso-texto" tabindex="0">
+            @foreach (var parrafo in Model.Aviso.Parrafos())
+            {
+                <p>@parrafo</p>
+            }
+        </div>
+        @if (Model.Aviso.Url is { } url)
+        {
+            <p><a href="@url" target="_blank" rel="noopener noreferrer">Consulta el aviso de privacidad integral</a></p>
+        }
+        <form method="post" asp-page-handler="AceptarAviso">
+            <label class="casilla">
+                <input type="checkbox" name="acepto" value="true" required />
+                <span>He leído el aviso de privacidad y acepto que mis datos se usen como se describe.</span>
+            </label>
+            @if (!ViewData.ModelState.IsValid)
+            {
+                <p class="error-campo">Para continuar marca la casilla de aceptación.</p>
+            }
+            <button type="submit" class="boton principal">Acepto y continuar</button>
+        </form>
+    </section>
+}
+else
+{
+    <section class="tarjeta progreso">
+        <p><strong>@Model.Aprobados de @Textos.DocumentosRequeridos.Length</strong> documentos aprobados · @Model.Recibidos enviados</p>
+        <div class="barra-progreso" role="progressbar" aria-valuemin="0" aria-valuemax="@Textos.DocumentosRequeridos.Length" aria-valuenow="@Model.Aprobados">
+            <span class="relleno ancho-@(Model.Aprobados * 100 / Textos.DocumentosRequeridos.Length)"></span>
+        </div>
+    </section>
+
+    <section class="tarjeta" id="datos">
+        <h2>1. Tus datos</h2>
+        @if (c.DatosCapturadosUtc is not null && !Model.MostrarDatosAbiertos)
+        {
+            <dl class="datos">
+                <dt>Nombre</dt><dd>@c.Nombres @c.ApellidoPaterno @c.ApellidoMaterno</dd>
+                <dt>CURP</dt><dd class="mono">@c.Curp</dd>
+                <dt>RFC</dt><dd class="mono">@c.Rfc</dd>
+                <dt>NSS</dt><dd class="mono">@c.Nss</dd>
+            </dl>
+            <details>
+                <summary>Corregir mis datos</summary>
+                <partial name="_FormularioDatos" model="Model" />
+            </details>
+        }
+        else
+        {
+            <p>Escríbelos tal como aparecen en tus documentos.</p>
+            <partial name="_FormularioDatos" model="Model" />
+        }
+    </section>
+
+    <section class="tarjeta">
+        <h2>2. Tus documentos</h2>
+        <p>Se aceptan <strong>PDF</strong> o <strong>Word (.docx)</strong>, de hasta @Model.Opciones.TamanoMaximoArchivoMB MB cada uno.
+            Si solo tienes fotos (JPG o PNG), súbelas y las convertimos a PDF.</p>
+        <details class="ayuda">
+            <summary>¿Cómo escaneo con mi celular?</summary>
+            <ul>
+                <li><strong>iPhone:</strong> abre la app <em>Notas</em>, crea una nota, toca el ícono de la cámara y elige <em>Escanear documentos</em>. Escanea el frente y luego el reverso y guarda como PDF.</li>
+                <li><strong>Android:</strong> abre <em>Google Drive</em>, toca <em>+</em> y luego <em>Escanear</em>. Escanea el frente y el reverso en el mismo documento y guárdalo.</li>
+                <li>Pon el documento sobre una superficie oscura, con buena luz y sin reflejos.</li>
+            </ul>
+        </details>
+    </section>
+
+    @foreach (var tipo in Textos.DocumentosRequeridos)
+    {
+        var doc = Model.DocumentoDe(tipo);
+        var aceptaWord = tipo != TipoDocumento.Ine;
+        var aceptar = aceptaWord
+            ? ".pdf,.docx,.jpg,.jpeg,.png,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png"
+            : ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
+        <section class="tarjeta documento" id="doc-@((int)tipo)">
+            <div class="documento-encabezado">
+                <h3>@Textos.Nombre(tipo)</h3>
+                <span class="@Textos.ClaseEstado(doc?.Estado)">@(doc is null ? "Pendiente" : Textos.Estado(doc.Estado))</span>
+            </div>
+            <p class="nota">@Textos.Ayuda(tipo)</p>
+
+            @if (doc is not null)
+            {
+                <p class="archivo-actual">Enviado: @doc.NombreOriginal (@Textos.Tamano(doc.TamanoBytes)) · @Reloj.FechaHora(doc.SubidoUtc)</p>
+            }
+            @if (doc?.Estado == EstadoDocumento.Rechazado)
+            {
+                <div class="aviso error">
+                    <strong>Necesitamos que lo vuelvas a subir.</strong>
+                    @if (!string.IsNullOrEmpty(doc.MotivoRechazo))
+                    {
+                        <span> Motivo: @doc.MotivoRechazo</span>
+                    }
+                </div>
+            }
+            @if (Model.ErroresSubida.TryGetValue(tipo, out var errorSubida))
+            {
+                <div class="aviso error" role="alert">@errorSubida</div>
+            }
+
+            @if (doc?.Estado != EstadoDocumento.Aprobado)
+            {
+                // Si ya se envió y está en revisión, el formulario queda plegado (salvo que haya un error).
+                var plegado = doc?.Estado == EstadoDocumento.EnRevision && !Model.ErroresSubida.ContainsKey(tipo);
+                @if (plegado)
+                {
+                    @:<details class="reemplazar"><summary>Reemplazar este archivo</summary>
+                }
+                <form method="post" asp-page-handler="Subir" enctype="multipart/form-data" class="form-subida">
+                    <input type="hidden" name="tipo" value="@tipo" />
+                    <label class="selector-archivo">
+                        <span class="boton">@(doc is null ? "Elegir archivo" : "Reemplazar archivo")</span>
+                        <input type="file" name="archivos" accept="@aceptar" multiple required data-archivos-nombres="nombres-@((int)tipo)" />
+                    </label>
+                    <span class="nombres-archivo" id="nombres-@((int)tipo)">Ningún archivo elegido</span>
+                    @if (tipo == TipoDocumento.Ine)
+                    {
+                        <p class="nota">Un PDF con ambos lados, o hasta 2 fotos: primero el frente y luego el reverso.</p>
+                    }
+                    <button type="submit" class="boton principal">Subir</button>
+                </form>
+                @if (plegado)
+                {
+                    @:</details>
+                }
+            }
+            else
+            {
+                <p class="nota">Este documento ya fue revisado y aprobado. ¡Gracias!</p>
+            }
+        </section>
+    }
+}

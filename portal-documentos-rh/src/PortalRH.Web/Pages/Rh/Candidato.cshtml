@@ -1,0 +1,251 @@
+@page "{id:int}"
+@model PortalRH.Web.Pages.Rh.CandidatoModel
+@inject Reloj Reloj
+@{
+    var c = Model.Candidato;
+    ViewData["Titulo"] = c.NombreCompleto;
+    var ahora = Reloj.AhoraUtc;
+    var enlaceVigente = c.EnlaceActivo && c.EnlaceVenceUtc > ahora && c.Estado == EstadoCandidato.EnProceso;
+    var completo = Expedientes.EstaCompleto(c);
+}
+
+<p class="migas"><a href="/rh">← Candidatos</a></p>
+
+<div class="encabezado-pagina">
+    <div>
+        <h1>@c.NombreCompleto</h1>
+        <p class="nota">Vacante: <strong>@c.Vacante</strong> · Expediente núm. @c.Id · Alta: @Reloj.FechaHora(c.CreadoUtc)</p>
+    </div>
+    <div>
+        @if (c.Estado == EstadoCandidato.Contratado)
+        {
+            <span class="etiqueta aprobado">Contratado</span>
+        }
+        else if (completo)
+        {
+            <span class="etiqueta aprobado">Expediente completo</span>
+        }
+        else
+        {
+            <span class="etiqueta pendiente">En proceso</span>
+        }
+    </div>
+</div>
+
+@if (TempData["MensajeRechazo"] is string mensajeRechazo)
+{
+    <section class="tarjeta resaltada">
+        <h2>Mensaje para avisar del rechazo</h2>
+        <textarea id="mensaje-rechazo" class="mensaje" rows="5" readonly>@mensajeRechazo</textarea>
+        <p>
+            <button type="button" class="boton principal" data-copiar="mensaje-rechazo">Copiar mensaje</button>
+            <a class="boton" href="https://wa.me/@c.WhatsApp" target="_blank" rel="noopener noreferrer">Abrir chat de WhatsApp</a>
+            <span class="nota" data-copiado-para="mensaje-rechazo" hidden>¡Copiado!</span>
+        </p>
+    </section>
+}
+
+<div class="rejilla">
+    <section class="tarjeta">
+        <h2>Contacto</h2>
+        <dl class="datos">
+            <dt>WhatsApp</dt>
+            <dd><a href="https://wa.me/@c.WhatsApp" target="_blank" rel="noopener noreferrer">@Validaciones.FormatearWhatsApp(c.WhatsApp)</a></dd>
+            <dt>Correo</dt>
+            <dd>@c.Correo</dd>
+        </dl>
+    </section>
+
+    <section class="tarjeta">
+        <h2>Enlace personal</h2>
+        @if (c.Estado == EstadoCandidato.Contratado)
+        {
+            <p>Cerrado: el candidato ya está contratado.</p>
+        }
+        else
+        {
+            @if (enlaceVigente)
+            {
+                <p><span class="etiqueta aprobado">Activo</span> hasta el <strong>@Reloj.FechaHora(c.EnlaceVenceUtc)</strong></p>
+            }
+            else if (!c.EnlaceActivo)
+            {
+                <p><span class="etiqueta pendiente">Desactivado</span>@(completo ? " (expediente completo)" : "")</p>
+            }
+            else
+            {
+                <p><span class="etiqueta rechazado">Vencido</span> el @Reloj.FechaHora(c.EnlaceVenceUtc)</p>
+            }
+            <div class="acciones">
+                <form method="post" asp-page-handler="Extender" asp-route-id="@c.Id" class="en-linea">
+                    <button type="submit" class="boton">Extender 7 días</button>
+                </form>
+                <form method="post" asp-page-handler="Regenerar" asp-route-id="@c.Id" class="en-linea" data-confirmar="Se generará un enlace nuevo y el anterior dejará de funcionar. ¿Continuar?">
+                    <button type="submit" class="boton">Generar enlace nuevo</button>
+                </form>
+                @if (c.EnlaceActivo)
+                {
+                    <form method="post" asp-page-handler="Desactivar" asp-route-id="@c.Id" class="en-linea" data-confirmar="El colaborador ya no podrá entrar hasta que extiendas o generes un enlace. ¿Continuar?">
+                        <button type="submit" class="boton">Desactivar</button>
+                    </form>
+                }
+            </div>
+            <p class="nota">"Extender" conserva el mismo enlace. "Generar nuevo" sirve si el enlace se perdió o se compartió por error.</p>
+        }
+    </section>
+</div>
+
+<section class="tarjeta">
+    <h2>Datos personales</h2>
+    @if (c.AvisoAceptadoUtc is null)
+    {
+        <p class="nota">El colaborador todavía no acepta el aviso de privacidad.</p>
+    }
+    else
+    {
+        <p class="nota">Aviso de privacidad aceptado el @Reloj.FechaHora(c.AvisoAceptadoUtc) (versión @c.AvisoVersion).</p>
+    }
+    @if (c.DatosCapturadosUtc is null)
+    {
+        <p>Aún no captura sus datos.</p>
+    }
+    else
+    {
+        <dl class="datos">
+            <dt>Nombre(s)</dt><dd>@c.Nombres</dd>
+            <dt>Primer apellido</dt><dd>@c.ApellidoPaterno</dd>
+            <dt>Segundo apellido</dt><dd>@(c.ApellidoMaterno ?? "—")</dd>
+            <dt>CURP</dt><dd class="mono">@c.Curp</dd>
+            <dt>RFC</dt><dd class="mono">@c.Rfc</dd>
+            <dt>NSS</dt><dd class="mono">@c.Nss</dd>
+        </dl>
+        <p class="nota">Capturados el @Reloj.FechaHora(c.DatosCapturadosUtc). Compáralos con los documentos antes de aprobar.</p>
+        @foreach (var o in Model.Observaciones)
+        {
+            <div class="aviso">⚠ @o</div>
+        }
+    }
+</section>
+
+<section class="tarjeta" id="documentos">
+    <div class="encabezado-pagina">
+        <h2>Documentos</h2>
+        @if (c.Documentos.Count > 0)
+        {
+            <a class="boton" href="/rh/candidato/@c.Id?handler=Zip">Descargar todo (ZIP)</a>
+        }
+    </div>
+    <div class="tabla-contenedor">
+        <table class="tabla">
+            <thead>
+                <tr><th>Documento</th><th>Estado</th><th>Archivo</th><th>Acciones</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var tipo in Textos.DocumentosRequeridos)
+                {
+                    var d = Model.DocumentoDe(tipo);
+                    <tr id="@(d is null ? "" : $"doc-{d.Id}")">
+                        <td><strong>@Textos.Nombre(tipo)</strong></td>
+                        <td>
+                            <span class="@Textos.ClaseEstado(d?.Estado)">@(d is null ? "Pendiente" : Textos.Estado(d.Estado))</span>
+                            @if (d?.RevisadoUtc is not null)
+                            {
+                                <div class="nota">
+                                    @Reloj.FechaHora(d.RevisadoUtc)
+                                    @if (d.RevisadoPorId is int r && Model.NombresRevisores.TryGetValue(r, out var revisor)) { <text> · @revisor</text> }
+                                </div>
+                            }
+                            @if (d?.Estado == EstadoDocumento.Rechazado && d.MotivoRechazo is not null)
+                            {
+                                <div class="nota">Motivo: @d.MotivoRechazo</div>
+                            }
+                        </td>
+                        <td>
+                            @if (d is null)
+                            {
+                                <span class="nota">Sin recibir</span>
+                            }
+                            else
+                            {
+                                <div>@d.NombreOriginal</div>
+                                <div class="nota">
+                                    @(d.Extension == ".pdf" ? "PDF" : "Word") · @Textos.Tamano(d.TamanoBytes) · @Reloj.FechaHora(d.SubidoUtc)
+                                    @if (d.ConvertidoDeImagen) { <text> · convertido de foto</text> }
+                                </div>
+                            }
+                        </td>
+                        <td>
+                            @if (d is not null)
+                            {
+                                <div class="acciones">
+                                    @if (d.Extension == ".pdf")
+                                    {
+                                        <a class="boton" href="/rh/candidato/@c.Id?handler=Archivo&documentoId=@d.Id" target="_blank" rel="noopener">Ver</a>
+                                    }
+                                    <a class="boton" href="/rh/candidato/@c.Id?handler=Archivo&documentoId=@d.Id&descargar=true">Descargar</a>
+                                    @if (d.Estado != EstadoDocumento.Aprobado)
+                                    {
+                                        <form method="post" asp-page-handler="Aprobar" asp-route-id="@c.Id" class="en-linea">
+                                            <input type="hidden" name="documentoId" value="@d.Id" />
+                                            <button type="submit" class="boton exito">Aprobar</button>
+                                        </form>
+                                    }
+                                </div>
+                                @if (d.Estado != EstadoDocumento.Rechazado)
+                                {
+                                    <details class="rechazo">
+                                        <summary>@(d.Estado == EstadoDocumento.Aprobado ? "Rechazar (pedir que lo vuelva a subir)" : "Rechazar")</summary>
+                                        <form method="post" asp-page-handler="Rechazar" asp-route-id="@c.Id" class="formulario">
+                                            <input type="hidden" name="documentoId" value="@d.Id" />
+                                            <label for="motivo-@d.Id">Motivo (lo verá el colaborador)</label>
+                                            <textarea id="motivo-@d.Id" name="motivo" rows="2" maxlength="500" required placeholder="Ej.: la foto está borrosa, falta el reverso, el comprobante está a nombre de otra persona"></textarea>
+                                            <button type="submit" class="boton peligro">Rechazar documento</button>
+                                        </form>
+                                    </details>
+                                }
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="tarjeta zona-peligro" id="cierre">
+    <h2>Cierre del proceso</h2>
+    @if (c.Estado == EstadoCandidato.EnProceso)
+    {
+        <div class="rejilla">
+            <div>
+                <h3>Contratado</h3>
+                <p>Cierra el enlace y conserva el expediente hasta que RH decida eliminarlo.</p>
+                <form method="post" asp-page-handler="Contratado" asp-route-id="@c.Id" data-confirmar="¿Marcar a @c.NombreCompleto como contratado? Su enlace se cerrará.">
+                    <button type="submit" class="boton exito">Marcar como contratado</button>
+                </form>
+            </div>
+            <div>
+                <h3>No contratado</h3>
+                <p>Cierra el enlace y <strong>borra para siempre</strong> sus datos y documentos. En la bitácora solo queda el número de expediente, quién lo borró y cuándo.</p>
+                <form method="post" asp-page-handler="NoContratado" asp-route-id="@c.Id" data-confirmar="¿Seguro? Se borrarán todos los datos y documentos de @c.NombreCompleto. Esto no se puede deshacer.">
+                    <label class="casilla">
+                        <input type="checkbox" name="confirmar" value="true" required />
+                        <span>Entiendo que esto no se puede deshacer.</span>
+                    </label>
+                    <button type="submit" class="boton peligro">No contratado: eliminar expediente</button>
+                </form>
+            </div>
+        </div>
+    }
+    else
+    {
+        <p>Expediente de persona contratada. Se conserva hasta que RH decida eliminarlo.</p>
+        <form method="post" asp-page-handler="Eliminar" asp-route-id="@c.Id" data-confirmar="¿Seguro? Se borrarán todos los datos y documentos de @c.NombreCompleto. Esto no se puede deshacer.">
+            <label class="casilla">
+                <input type="checkbox" name="confirmar" value="true" required />
+                <span>Entiendo que esto no se puede deshacer.</span>
+            </label>
+            <button type="submit" class="boton peligro">Eliminar expediente</button>
+        </form>
+    }
+</section>

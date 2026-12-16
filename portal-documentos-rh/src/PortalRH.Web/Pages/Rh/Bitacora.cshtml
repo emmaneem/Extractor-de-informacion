@@ -1,0 +1,59 @@
+@page
+@model PortalRH.Web.Pages.Rh.BitacoraModel
+@inject Reloj Reloj
+@{
+    ViewData["Titulo"] = "Bitácora";
+    var filtro = Model.Expediente is null ? "" : $"&expediente={Model.Expediente}";
+}
+<h1>Bitácora</h1>
+<p class="nota">Registro de movimientos. No guarda datos personales de los candidatos: solo su número de expediente.
+    @if (Model.Expediente is not null)
+    {
+        <text>Mostrando solo el expediente @Model.Expediente. <a href="/rh/bitacora">Ver todo</a></text>
+    }
+</p>
+
+<div class="tabla-contenedor">
+    <table class="tabla">
+        <thead>
+            <tr><th>Fecha</th><th>Quién</th><th>Acción</th><th>Expediente</th><th>Detalle</th><th>IP</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var r in Model.Registros)
+            {
+                <tr>
+                    <td>@Reloj.FechaHora(r.FechaUtc)</td>
+                    <td>@(r.UsuarioRH ?? "Colaborador")</td>
+                    <td>@r.Accion</td>
+                    <td>
+                        @if (r.CandidatoId is int id)
+                        {
+                            @if (Model.Existentes.Contains(id))
+                            {
+                                <a href="/rh/candidato/@id">@id</a>
+                            }
+                            else
+                            {
+                                <span title="Expediente eliminado">@id (eliminado)</span>
+                            }
+                            <a class="nota" href="/rh/bitacora?expediente=@id">filtrar</a>
+                        }
+                    </td>
+                    <td>@r.Detalle</td>
+                    <td class="mono">@r.Ip</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+<nav class="paginacion">
+    @if (Model.Pagina > 1)
+    {
+        <a class="boton" href="/rh/bitacora?pagina=@(Model.Pagina - 1)@filtro">← Más recientes</a>
+    }
+    @if (Model.HaySiguiente)
+    {
+        <a class="boton" href="/rh/bitacora?pagina=@(Model.Pagina + 1)@filtro">Anteriores →</a>
+    }
+</nav>

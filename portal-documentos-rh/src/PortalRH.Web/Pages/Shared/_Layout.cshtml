@@ -1,0 +1,28 @@
+@using Microsoft.Extensions.Options
+@using PortalRH.Web.Configuracion
+@inject IOptions<OpcionesPortal> Opciones
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>@ViewData["Titulo"] · @Opciones.Value.NombreEmpresa</title>
+    <link rel="stylesheet" href="~/css/sitio.css" asp-append-version="true" />
+</head>
+<body class="publico">
+    <header class="barra">
+        <div class="contenedor">
+            <span class="marca">@Opciones.Value.NombreEmpresa</span>
+            <span class="subtitulo">Documentos para Recursos Humanos</span>
+        </div>
+    </header>
+    <main class="contenedor">
+        @RenderBody()
+    </main>
+    <footer class="pie contenedor">
+        <p>Tus documentos viajan cifrados y solo los ve el personal de Recursos Humanos.</p>
+    </footer>
+    <script src="~/js/sitio.js" asp-append-version="true"></script>
+</body>
+</html>

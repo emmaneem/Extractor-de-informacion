@@ -1,0 +1,40 @@
+@page "{id:int}"
+@model PortalRH.Web.Pages.Rh.EnlaceModel
+@inject Reloj Reloj
+@{
+    ViewData["Titulo"] = "Enlace personal";
+    var c = Model.Candidato!;
+}
+<section class="tarjeta">
+    <h1>Enlace para @c.NombreCompleto</h1>
+
+    @if (Model.UrlEnlace is null)
+    {
+        <div class="aviso">
+            Por seguridad, el enlace solo se muestra una vez, justo después de generarlo.
+            Si lo perdiste, genera uno nuevo desde el <a href="/rh/candidato/@c.Id">expediente</a> (el anterior dejará de funcionar).
+        </div>
+    }
+    else
+    {
+        <div class="aviso exito">
+            Enlace generado. Vence el <strong>@Reloj.FechaHora(c.EnlaceVenceUtc)</strong>.
+            <strong>Cópialo ahora:</strong> esta es la única vez que se muestra.
+        </div>
+
+        <h2>Paso 1. Copia el mensaje</h2>
+        <textarea id="mensaje-enlace" class="mensaje" rows="8" readonly>@Model.Mensaje</textarea>
+        <p>
+            <button type="button" class="boton principal" data-copiar="mensaje-enlace">Copiar mensaje</button>
+            <span class="nota" data-copiado-para="mensaje-enlace" hidden>¡Copiado!</span>
+        </p>
+
+        <h2>Paso 2. Pégalo en WhatsApp</h2>
+        <p>
+            <a class="boton" href="@Model.ChatWhatsApp" target="_blank" rel="noopener noreferrer">Abrir chat con @Validaciones.FormatearWhatsApp(c.WhatsApp)</a>
+        </p>
+        <p class="nota">El chat se abre vacío a propósito: así el enlace solo viaja dentro del mensaje cifrado de WhatsApp.</p>
+    }
+
+    <p><a href="/rh/candidato/@c.Id">Ir al expediente de @c.NombreCompleto</a></p>
+</section>

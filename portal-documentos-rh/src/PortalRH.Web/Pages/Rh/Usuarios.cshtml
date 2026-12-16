@@ -1,0 +1,82 @@
+@page
+@model PortalRH.Web.Pages.Rh.UsuariosModel
+@inject Reloj Reloj
+@{
+    ViewData["Titulo"] = "Usuarios";
+}
+<h1>Usuarios de RH</h1>
+<p class="nota">Todos los usuarios tienen los mismos permisos.</p>
+
+<div class="tabla-contenedor">
+    <table class="tabla">
+        <thead>
+            <tr><th>Usuario</th><th>Nombre</th><th>Estado</th><th>Último acceso</th><th>Acciones</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var u in Model.Lista)
+            {
+                <tr>
+                    <td class="mono">@u.Usuario</td>
+                    <td>@u.Nombre</td>
+                    <td>
+                        @if (!u.Activo) { <span class="etiqueta pendiente">Inactivo</span> }
+                        else if (u.BloqueadoHastaUtc > Reloj.AhoraUtc) { <span class="etiqueta rechazado">Bloqueado hasta @Reloj.FechaHora(u.BloqueadoHastaUtc)</span> }
+                        else { <span class="etiqueta aprobado">Activo</span> }
+                    </td>
+                    <td>@(Reloj.FechaHora(u.UltimoAccesoUtc) ?? "Nunca")</td>
+                    <td>
+                        @if (u.Id != Model.UsuarioActual)
+                        {
+                            <form method="post" asp-page-handler="Activo" class="en-linea">
+                                <input type="hidden" name="usuarioId" value="@u.Id" />
+                                <input type="hidden" name="activo" value="@(u.Activo ? "false" : "true")" />
+                                <button type="submit" class="boton">@(u.Activo ? "Desactivar" : "Activar")</button>
+                            </form>
+                            <details class="rechazo">
+                                <summary>Restablecer contraseña</summary>
+                                <form method="post" asp-page-handler="Restablecer" class="formulario">
+                                    <input type="hidden" name="usuarioId" value="@u.Id" />
+                                    <label for="c1-@u.Id">Contraseña nueva</label>
+                                    <input id="c1-@u.Id" type="password" name="contrasena" autocomplete="new-password" minlength="@UsuariosRH.LongitudMinima" required />
+                                    <label for="c2-@u.Id">Repítela</label>
+                                    <input id="c2-@u.Id" type="password" name="confirmacion" autocomplete="new-password" minlength="@UsuariosRH.LongitudMinima" required />
+                                    <button type="submit" class="boton">Guardar</button>
+                                </form>
+                            </details>
+                        }
+                        else
+                        {
+                            <span class="nota">Tú (<a href="/rh/cuenta">cambia tu contraseña</a>)</span>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+<section class="tarjeta angosta">
+    <h2>Nuevo usuario</h2>
+    <form method="post" asp-page-handler="Crear" class="formulario" novalidate>
+        <div class="campo">
+            <label asp-for="NuevoUsuario">Usuario <span class="opcional">(ej. maria.lopez)</span></label>
+            <input asp-for="NuevoUsuario" autocapitalize="none" spellcheck="false" maxlength="50" required />
+            <span asp-validation-for="NuevoUsuario" class="error-campo"></span>
+        </div>
+        <div class="campo">
+            <label asp-for="NuevoNombre">Nombre</label>
+            <input asp-for="NuevoNombre" maxlength="100" required />
+            <span asp-validation-for="NuevoNombre" class="error-campo"></span>
+        </div>
+        <div class="campo">
+            <label asp-for="NuevaContrasena">Contraseña inicial <span class="opcional">(mínimo @UsuariosRH.LongitudMinima caracteres)</span></label>
+            <input asp-for="NuevaContrasena" type="password" autocomplete="new-password" required />
+            <span asp-validation-for="NuevaContrasena" class="error-campo"></span>
+        </div>
+        <div class="campo">
+            <label asp-for="ConfirmarContrasena">Repite la contraseña</label>
+            <input asp-for="ConfirmarContrasena" type="password" autocomplete="new-password" required />
+        </div>
+        <button type="submit" class="boton principal">Crear usuario</button>
+    </form>
+</section>

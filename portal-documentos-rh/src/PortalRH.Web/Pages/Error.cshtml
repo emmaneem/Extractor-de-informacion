@@ -1,0 +1,10 @@
+@page "/error"
+@model PortalRH.Web.Pages.ErrorModel
+@{
+    ViewData["Titulo"] = "Aviso";
+}
+<section class="tarjeta">
+    <h1>@Model.Titulo</h1>
+    <p>@Model.Mensaje</p>
+    <p><a href="/">Ir al inicio</a></p>
+</section>

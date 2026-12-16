@@ -1,0 +1,8 @@
+bin/
+obj/
+publicar/
+*.user
+.vs/
+appsettings.Production.json
+tests/e2e/archivos/
+tests/e2e/capturas/
